@@ -8,6 +8,17 @@
 - クェーサーが吸い込み切れなかった物質を宇宙ジェットとして噴出するように、抑えきれないデータという価値を放ちたい
 - クェーサーが宇宙の測量のための灯台であるように、組織内のシングル・ソース・オブ・トゥルース（SSOT）でありたい
 
+## 必要なツール
+
+- Docker（`kind` のコンテナランタイム）
+- `kind`
+- `kubectl`
+- `helm`
+- `just`
+- `psql`（PostgreSQL クライアント）
+- `uv`（`duckdb-cli` の実行に使用）
+- `curl`（`--aws-sigv4` オプション対応版）
+
 ## 設定確認
 
 ```bash
@@ -48,29 +59,23 @@ just platform-up
 
 個別に実行する場合:
 
-1. 構築
-```bash
-just setup-iceberg
-```
-
-2. REST Catalogをローカルに公開
+1. REST Catalogをローカルに公開
 ```bash
 just port-forward-iceberg
 ```
 
-3. SeaweedFS S3をローカルに公開
+2. SeaweedFS S3をローカルに公開
 ```bash
 just port-forward-seaweedfs-s3
 ```
 
-4. Warehouse / Namespace を初期化
+3. Table Bucket / Namespace を初期化
 ```bash
 just setup-iceberg-environment
 ```
 
-5. RisingWave Source / Iceberg Sink を作成
+4. RisingWave Source / Iceberg Sink を作成
 ```bash
-just setup-risingwave-source
 just setup-iceberg-pipeline
 ```
 
@@ -109,7 +114,7 @@ just query-iceberg 20
 対象も変えたい場合は custom recipe を使います:
 
 ```bash
-just query-iceberg-custom demo_db demo_table demo 20
+just query-iceberg-custom demo_db demo_table iceberg-bucket 20
 just publish-nats-custom tests.demo 5 "Hello RisingWave!" 1
 just ingest-once-custom 42 tests.demo "hello from quasar" "2026-07-01 00:00:00"
 ```
