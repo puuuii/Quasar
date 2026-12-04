@@ -71,6 +71,9 @@ setup-risingwave:
 setup-risingwave-source:
     psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}} -f ./sql/create_source.sql
 
+setup-risingwave-mv: setup-risingwave-source
+    psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}} -f ./sql/create_mv_nats_tests.sql
+
 test-connection-nats-to-risingwave: setup-risingwave-source
     NAMESPACE={{namespace}} NATS_SUBJECT="tests.demo" MESSAGE_ID=1 MESSAGE_BODY="Hello RisingWave!" CREATED_AT="2026-06-17 00:00:00" bash ./scripts/publish_nats_once.sh
     sleep 3
@@ -100,7 +103,7 @@ setup-iceberg-environment:
     S3_SECRET_KEY={{s3_secret_key}} \
     bash ./scripts/setup_iceberg_environment.sh
 
-setup-iceberg-pipeline: setup-risingwave-source
+setup-iceberg-pipeline: setup-risingwave-mv
     psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}} -f ./sql/create_iceberg_sink.sql
 
 core-up: setup-nats setup-seaweedfs setup-risingwave

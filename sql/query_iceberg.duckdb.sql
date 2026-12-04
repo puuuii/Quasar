@@ -14,7 +14,7 @@ CREATE OR REPLACE SECRET seaweedfs_secret (
     USE_SSL false
 );
 
-ATTACH '__ICEBERG_WAREHOUSE__' AS iceberg_catalog (
+ATTACH '__TABLE_BUCKET__' AS iceberg_catalog (
     TYPE iceberg,
     ENDPOINT '__CATALOG_URL__',
     AUTHORIZATION_TYPE 'none',

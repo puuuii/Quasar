@@ -1,4 +1,4 @@
-DROP SOURCE IF EXISTS nats_tests_source;
+DROP SOURCE IF EXISTS nats_tests_source CASCADE;
 
 CREATE SOURCE nats_tests_source (
     id INT,
