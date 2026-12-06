@@ -19,102 +19,64 @@
 - `uv`（`duckdb-cli` の実行に使用）
 - `curl`（`--aws-sigv4` オプション対応版）
 
-## 設定確認
+## クイックスタート
+
+### デモ環境の構築・ダミーデータ投入・クエリ確認
 
 ```bash
-just show-config
+just up
 ```
 
-## クリーンアップ・リセット
+これだけで以下が順番に自動実行されます。
+
+1. `kind` クラスタの作成（未作成の場合）と Namespace の準備
+2. NATS / SeaweedFS / RisingWave のデプロイとポートフォワード
+3. Iceberg 環境（Table Bucket / Namespace）とパイプライン（Source / MV / Sink）の構築
+4. NATS へのダミーデータ 5 件投入
+5. DuckDB による Iceberg テーブルの自動クエリ結果表示
+
+完了後もポートフォワードは維持されるため、そのまま手動クエリを実行できます。
+
+### 環境の削除
+
+クラスタとポートフォワードをまとめて削除します。
 
 ```bash
-just recreate-cluster
+just down
 ```
 
-## コア基盤をまとめて構築
+ゼロから作り直したい場合は以下を実行します。
 
 ```bash
-just core-up
+just down && just up
 ```
 
-個別に実行する場合:
+## 手動操作
+
+コマンド一覧は `just` で確認できます。
+
+### Iceberg テーブルをクエリする（DuckDB）
 
 ```bash
-just setup-nats
-just setup-seaweedfs
-just setup-risingwave
+# デフォルト（10件）
+just query
+
+# 件数を指定する場合
+just query 20
 ```
 
-## Iceberg 系をまとめて構築
+### ダミーデータを追加投入する（NATS）
 
 ```bash
-just iceberg-up
+# デフォルト（5件 / 1秒間隔）
+just seed
+
+# 件数と間隔（秒）を指定する場合
+just seed 10 1
 ```
 
-全体をまとめて上げる場合:
+### RisingWave に直接接続する（psql）
 
 ```bash
-just platform-up
-```
-
-個別に実行する場合:
-
-1. REST Catalogをローカルに公開
-```bash
-just port-forward-iceberg
-```
-
-2. SeaweedFS S3をローカルに公開
-```bash
-just port-forward-seaweedfs-s3
-```
-
-3. Table Bucket / Namespace を初期化
-```bash
-just setup-iceberg-environment
-```
-
-4. RisingWave Source / Iceberg Sink を作成
-```bash
-just setup-iceberg-pipeline
-```
-
-## nats -> risingwave の疎通確認
-
-```bash
-just test-connection-nats-to-risingwave
-```
-
-## NATS に1件だけ流し込む
-
-```bash
-just ingest-once "hello from quasar"
-```
-
-## NATS に継続投入する
-
-```bash
-just publish-nats
-```
-
-## DuckDB で Iceberg テーブルを確認
-
-ポートフォワード込みで実行する場合:
-
-```bash
-just query-iceberg-ready 20
-```
-
-すでに公開済みなら、件数だけ指定できます:
-
-```bash
-just query-iceberg 20
-```
-
-対象も変えたい場合は custom recipe を使います:
-
-```bash
-just query-iceberg-custom demo_db demo_table iceberg-bucket 20
-just publish-nats-custom tests.demo 5 "Hello RisingWave!" 1
-just ingest-once-custom 42 tests.demo "hello from quasar" "2026-07-01 00:00:00"
+just psql
 ```

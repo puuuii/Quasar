@@ -16,8 +16,11 @@ CREATE OR REPLACE SECRET seaweedfs_secret (
 
 ATTACH '__TABLE_BUCKET__' AS iceberg_catalog (
     TYPE iceberg,
-    ENDPOINT '__CATALOG_URL__',
-    AUTHORIZATION_TYPE 'none',
+    URI '__CATALOG_URL__',
+    AUTHORIZATION_TYPE 'sigv4',
+    SIGV4_SERVICE 's3',
+    SIGV4_REGION '__S3_REGION__',
+    SECRET seaweedfs_secret,
     ACCESS_DELEGATION_MODE 'none'
 );
 
