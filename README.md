@@ -80,3 +80,37 @@ just seed 10 1
 ```bash
 just psql
 ```
+
+## リポジトリ構成
+
+```text
+.
+├── justfile                              # 環境構築・データ投入・クエリのタスク定義
+├── README.md                             # プロジェクト概要・クイックスタート
+├── charts/                               # Helm チャート用の環境設定 (dev)
+│   ├── nats-values-dev.yaml              # NATS (JetStream 有効, 1 replica)
+│   ├── nack-values-dev.yaml              # NACK (JetStream K8s CRD Controller)
+│   ├── seaweedfs-values-dev.yaml         # SeaweedFS (S3: 8333 / Iceberg REST: 8181)
+│   └── risingwave-values-dev.yaml        # RisingWave (State Store: S3, Metadata: PostgreSQL)
+├── manifests/
+│   └── nats.yaml                         # NATS Stream CRD (TEST_STREAM / tests.*)
+├── scripts/
+│   ├── setup_iceberg_environment.sh      # iceberg-bucket と demo_db Namespace の初期作成
+│   └── publish_nats.sh                   # nats-box 経由でテスト用 JSON を送信
+├── sql/
+│   ├── create_source.sql                 # RisingWave Source (nats_tests_source) 定義
+│   ├── create_mv_nats_tests.sql          # Materialized View (mv_nats_tests) 定義
+│   ├── create_iceberg_sink.sql           # Iceberg Sink (nats_to_iceberg_sink) 定義
+│   ├── query_mv_nats_tests.sql           # RisingWave 上の MV 確認用クエリ
+│   └── query_iceberg.duckdb.sql          # DuckDB 用の Iceberg クエリテンプレート
+└── docs/                                 # ドキュメント類
+    ├── architecture.md                   # アーキテクチャ図・コンポーネント・接続情報
+    ├── data-catalog.md                   # データカタログ・テーブル定義書
+    └── user-guide.md                     # 利用者向け データ参照・投入ガイド
+```
+
+## ドキュメント
+
+- [アーキテクチャ構成図](docs/architecture.md)
+- [データカタログ / テーブル定義書](docs/data_catalog.md)
+- [データ参照・投入ガイド](docs/user_guide.md)
