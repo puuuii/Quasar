@@ -1,0 +1,12 @@
+apiVersion: jetstream.nats.io/v1beta2
+kind: Stream
+metadata:
+  name: __NATS_STREAM_K8S_NAME__
+  namespace: __NAMESPACE__
+spec:
+  name: __NATS_STREAM_NAME__
+  subjects:
+    - "__NATS_SUBJECT__"
+  storage: file
+  replicas: 1
+  retention: limits

@@ -1,0 +1,13 @@
+config:
+  jetstream:
+    enabled: true
+    maxMemory: 1Gi
+    maxStore: 10Gi
+
+cluster:
+  enabled: false
+
+replicas: 1
+
+k8sControlLoop:
+  enabled: true

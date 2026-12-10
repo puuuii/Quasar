@@ -1,0 +1,191 @@
+set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+set dotenv-load
+
+# Kubernetes / Kind
+cluster_name := env("CLUSTER_NAME", "dev")
+namespace := env("NAMESPACE", "dev")
+
+# SeaweedFS / S3
+risingwave_bucket := env("RISINGWAVE_BUCKET", "risingwave-bucket")
+table_bucket := env("TABLE_BUCKET", "iceberg-bucket")
+s3_region := env("S3_REGION", "us-east-1")
+s3_access_key := env("S3_ACCESS_KEY", "seaweedfs_rw_access")
+s3_secret_key := env("S3_SECRET_KEY", "seaweedfs_rw_secret")
+
+# Iceberg
+iceberg_namespace := env("ICEBERG_NAMESPACE", "dev_db")
+iceberg_table := env("ICEBERG_TABLE", "dev_table")
+
+# NATS / JetStream
+nats_stream_k8s_name := env("NATS_STREAM_K8S_NAME", "dev-stream")
+nats_stream_name := env("NATS_STREAM_NAME", "DEV_STREAM")
+nats_subject := env("NATS_SUBJECT", "events.*")
+nats_consumer_name := env("NATS_CONSUMER_NAME", "risingwave_dev_consumer")
+
+# RisingWave
+risingwave_host := env("RISINGWAVE_HOST", "localhost")
+risingwave_port := env("RISINGWAVE_PORT", "14567")
+risingwave_db := env("RISINGWAVE_DB", "dev")
+risingwave_user := env("RISINGWAVE_USER", "root")
+rw_source_name := env("RW_SOURCE_NAME", "nats_events_source")
+rw_mv_name := env("RW_MV_NAME", "mv_nats_events")
+rw_sink_name := env("RW_SINK_NAME", "nats_to_iceberg_sink")
+
+# Local Port-Forward Endpoints
+catalog_port := env("CATALOG_PORT", "18181")
+s3_port := env("S3_PORT", "18333")
+catalog_url := env("CATALOG_URL", "http://127.0.0.1:" + catalog_port)
+# DuckDBのS3 secret用（スキームなし）
+s3_endpoint := env("S3_ENDPOINT", "127.0.0.1:" + s3_port)
+default_limit := env("DEFAULT_LIMIT", "10")
+
+default:
+    @just --list
+
+# dev環境を一発構築する（サンプルデータは投入しない）
+up: _ensure-cluster _setup-core _expose-ports _setup-iceberg
+    @echo ""
+    @echo "Dev environment is ready (no sample data seeded)!"
+    @echo "  Cluster / Namespace : {{cluster_name}} / {{namespace}}"
+    @echo "  NATS Stream         : {{nats_stream_name}} (subject: {{nats_subject}})"
+    @echo "  RisingWave          : {{rw_source_name}} -> {{rw_mv_name}} -> {{rw_sink_name}} ({{risingwave_host}}:{{risingwave_port}})"
+    @echo "  Iceberg Table       : {{table_bucket}}.{{iceberg_namespace}}.{{iceberg_table}} (Catalog: {{catalog_url}}, S3: {{s3_endpoint}})"
+
+# クラスタとポートフォワードを一発で削除する
+down:
+    -pkill -f "kubectl port-forward -n {{namespace}}" 2>/dev/null || true
+    -kind delete cluster --name {{cluster_name}}
+
+# Icebergテーブルを手動クエリする
+query limit=default_limit: _expose-ports
+    @echo "=== Querying Data from Iceberg Table via DuckDB ==="
+    @just _render-sql ./sql/query_iceberg.duckdb.sql "{{limit}}" | uv tool run --from duckdb-cli duckdb
+
+# RisingWaveのMaterialized Viewを手動クエリする
+query-mv limit=default_limit: _expose-ports
+    @just _render-sql ./sql/query_mv.sql "{{limit}}" | psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}}
+
+# RisingWaveにpsqlで直接接続する（デバッグ用）
+psql: _expose-ports
+    psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}}
+
+# --- 以下は内部用レシピ（just --list には表示されない） ---
+
+_render-sql file limit=default_limit:
+    @sed \
+        -e 's#__NAMESPACE__#{{namespace}}#g' \
+        -e 's#__CATALOG_URL__#{{catalog_url}}#g' \
+        -e 's#__S3_ENDPOINT__#{{s3_endpoint}}#g' \
+        -e 's#__S3_REGION__#{{s3_region}}#g' \
+        -e 's#__S3_ACCESS_KEY__#{{s3_access_key}}#g' \
+        -e 's#__S3_SECRET_KEY__#{{s3_secret_key}}#g' \
+        -e 's#__RISINGWAVE_BUCKET__#{{risingwave_bucket}}#g' \
+        -e 's#__TABLE_BUCKET__#{{table_bucket}}#g' \
+        -e 's#__ICEBERG_NAMESPACE__#{{iceberg_namespace}}#g' \
+        -e 's#__ICEBERG_TABLE__#{{iceberg_table}}#g' \
+        -e 's#__NATS_STREAM_NAME__#{{nats_stream_name}}#g' \
+        -e 's#__NATS_SUBJECT__#{{nats_subject}}#g' \
+        -e 's#__NATS_CONSUMER_NAME__#{{nats_consumer_name}}#g' \
+        -e 's#__RW_SOURCE_NAME__#{{rw_source_name}}#g' \
+        -e 's#__RW_MV_NAME__#{{rw_mv_name}}#g' \
+        -e 's#__RW_SINK_NAME__#{{rw_sink_name}}#g' \
+        -e 's#__QUERY_LIMIT__#{{limit}}#g' \
+        "{{file}}"
+
+_psql-rendered file:
+    @just _render-sql "{{file}}" | psql -h {{risingwave_host}} -p {{risingwave_port}} -d {{risingwave_db}} -U {{risingwave_user}} -v ON_ERROR_STOP=1
+
+_port-forward svc local_port remote_port:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if (echo >/dev/tcp/127.0.0.1/{{local_port}}) 2>/dev/null; then
+        exit 0
+    fi
+    kubectl port-forward -n {{namespace}} "svc/{{svc}}" "{{local_port}}:{{remote_port}}" &>/dev/null &
+    for _ in $(seq 1 15); do
+        if (echo >/dev/tcp/127.0.0.1/{{local_port}}) 2>/dev/null; then
+            echo "port-forward svc/{{svc}} ({{local_port}}:{{remote_port}}) ready."
+            exit 0
+        fi
+        sleep 1
+    done
+    echo "Timed out waiting for port-forward on 127.0.0.1:{{local_port}}" >&2
+    exit 1
+
+_expose-ports:
+    @just _port-forward risingwave {{risingwave_port}} 4567
+    @just _port-forward seaweedfs-s3 {{catalog_port}} 8181
+    @just _port-forward seaweedfs-s3 {{s3_port}} 8333
+
+_ensure-cluster:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! kind get clusters 2>/dev/null | grep -qx "{{cluster_name}}"; then
+        kind create cluster --name {{cluster_name}}
+    fi
+    kubectl create namespace {{namespace}} --dry-run=client -o yaml | kubectl apply -f -
+
+_helm-install release chart values *extra_args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    status=$(helm status "{{release}}" -n "{{namespace}}" 2>/dev/null | awk '/^STATUS:/ {print $2}' || true)
+    if [[ "$status" == "failed" || "$status" == "pending-install" || "$status" == "pending-upgrade" ]]; then
+        echo "Cleaning up previous {{release}} release (status: $status)..."
+        helm uninstall "{{release}}" -n "{{namespace}}" || true
+    fi
+    helm upgrade --install "{{release}}" "{{chart}}" -n "{{namespace}}" -f "{{values}}" {{extra_args}}
+
+_setup-core:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    helm repo add nats https://nats-io.github.io/k8s/helm/charts/ --force-update
+    helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm --force-update
+    helm repo add risingwavelabs https://risingwavelabs.github.io/helm-charts/ --force-update
+    helm repo update nats seaweedfs risingwavelabs
+
+    just _helm-install nats nats/nats charts/nats-values-dev.yaml
+    kubectl rollout status statefulset/nats -n {{namespace}} --timeout=5m
+
+    just _helm-install nack nats/nack charts/nack-values-dev.yaml \
+        --set "jetstream.nats.url=nats://nats.{{namespace}}.svc.cluster.local:4222"
+    kubectl rollout status deployment/nack -n {{namespace}} --timeout=5m
+
+    sed \
+        -e 's#__NATS_STREAM_K8S_NAME__#{{nats_stream_k8s_name}}#g' \
+        -e 's#__NAMESPACE__#{{namespace}}#g' \
+        -e 's#__NATS_STREAM_NAME__#{{nats_stream_name}}#g' \
+        -e 's#__NATS_SUBJECT__#{{nats_subject}}#g' \
+        manifests/nats.yaml | kubectl apply -f -
+    kubectl wait -n {{namespace}} --for=condition=Ready "stream/{{nats_stream_k8s_name}}" --timeout=60s
+
+    just _helm-install seaweedfs seaweedfs/seaweedfs charts/seaweedfs-values-dev.yaml \
+        --set "s3.credentials.admin.accessKey={{s3_access_key}}" \
+        --set "s3.credentials.admin.secretKey={{s3_secret_key}}" \
+        --set "s3.createBuckets[0].name={{risingwave_bucket}}"
+    kubectl rollout status statefulset/seaweedfs-master -n {{namespace}} --timeout=5m
+    kubectl rollout status statefulset/seaweedfs-volume -n {{namespace}} --timeout=5m
+    kubectl rollout status statefulset/seaweedfs-filer -n {{namespace}} --timeout=5m
+    kubectl rollout status deployment/seaweedfs-s3 -n {{namespace}} --timeout=5m
+
+    just _helm-install risingwave risingwavelabs/risingwave charts/risingwave-values-dev.yaml \
+        --set "stateStore.s3.bucket={{risingwave_bucket}}" \
+        --set "stateStore.s3.endpoint=http://seaweedfs-s3.{{namespace}}.svc.cluster.local:8333" \
+        --set "stateStore.s3.region={{s3_region}}" \
+        --set "stateStore.s3.authentication.accessKey={{s3_access_key}}" \
+        --set "stateStore.s3.authentication.secretAccessKey={{s3_secret_key}}"
+    for res in $(kubectl get deployment,statefulset -n {{namespace}} -l app.kubernetes.io/instance=risingwave -o name); do
+        kubectl rollout status "$res" -n {{namespace}} --timeout=10m
+    done
+
+_setup-iceberg:
+    NAMESPACE={{namespace}} \
+    CATALOG_URL={{catalog_url}} \
+    TABLE_BUCKET={{table_bucket}} \
+    ICEBERG_NAMESPACE={{iceberg_namespace}} \
+    S3_REGION={{s3_region}} \
+    S3_ACCESS_KEY={{s3_access_key}} \
+    S3_SECRET_KEY={{s3_secret_key}} \
+    bash ./scripts/setup_iceberg_environment.sh
+    just _psql-rendered ./sql/create_source.sql
+    just _psql-rendered ./sql/create_mv.sql
+    just _psql-rendered ./sql/create_iceberg_sink.sql
